@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Antártida — Soberanía 3D</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: sans-serif; }
+  #cesiumContainer { width: 100%; height: 100vh; }
+  #controls { position: absolute; top: 12px; left: 12px; z-index: 100; display: flex; flex-direction: column; gap: 6px; }
+  .ctrl-btn { background: rgba(10,10,20,0.82); color: #ddd; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 7px 14px; font-size: 12px; cursor: pointer; transition: background 0.15s; }
+  .ctrl-btn:hover { background: rgba(40,60,120,0.9); color: #fff; }
+  .ctrl-btn.active { background: rgba(30,90,200,0.85); color: #fff; border-color: rgba(100,160,255,0.5); }
+  #title { position: absolute; top: 12px; right: 12px; z-index: 100; background: rgba(10,10,20,0.82); color: #fff; border-radius: 6px; padding: 8px 16px; font-size: 13px; font-weight: 600; }
+  #legend { position: absolute; bottom: 40px; left: 12px; z-index: 100; background: rgba(10,10,20,0.82); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 5px; }
+  .leg-item { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #ccc; }
+  .leg-dot { width: 12px; height: 12px; border-radius: 2px; flex-shrink: 0; }
+  #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #fff; font-size: 16px; z-index: 200; }
+</style>
+</head>
+<body>
+<div id="loading">Cargando mapa 3D...</div>
+<div id="cesiumContainer"></div>
+<div id="title">🌍 Antártida — Reclamaciones de soberanía</div>
+<div id="controls">
+  <button class="ctrl-btn active" id="btn-claims" onclick="toggleClaims()">◉ Sectores</button>
+  <button class="ctrl-btn active" id="btn-stations" onclick="toggleStations()">📍 Bases</button>
+  <button class="ctrl-btn" onclick="flyToAntarctica()">🎥 Vista aérea</button>
+  <button class="ctrl-btn" onclick="flyToPole()">❄️ Polo Sur</button>
+</div>
+<div id="legend">
+  <div class="leg-item"><div class="leg-dot" style="background:#e63946"></div>Argentina</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#457b9d"></div>Chile</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#2a9d8f"></div>Reino Unido</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#e9c46a"></div>Noruega</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#f4a261"></div>Australia</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#5e9e6e"></div>Francia</div>
+  <div class="leg-item"><div class="leg-dot" style="background:#9b5de5"></div>Nueva Zelanda</div>
+</div>
+
+<script>
+var TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJlOGI4Njk1MS1lMjM3LTRkYTEtOGEyYS04NjVmYjE4OTZlMTAiLCJpZCI6NDQyOTUxLCJzdWIiOiJNYXIxNDExIiwiaXNzIjoiaHR0cHM6Ly9hcGkuY2VzaXVtLmNvbSIsImF1ZCI6Ik1hcGEiLCJpYXQiOjE3ODEyMTgyNTN9.B-btbtAcsHm3NPng2U7OPD6ZGhzzPwXxYmsOAlxRJd0';
+
+// Cargar CSS de Cesium
+var cssLink = document.createElement('link');
+cssLink.rel = 'stylesheet';
+cssLink.href = 'https://cesium.com/downloads/cesiumjs/releases/1.114/Build/Cesium/Widgets/widgets.css';
+document.head.appendChild(cssLink);
+
+// Cargar JS de Cesium dinámicamente y esperar que esté listo
+var script = document.createElement('script');
+script.src = 'https://cesium.com/downloads/cesiumjs/releases/1.114/Build/Cesium/Cesium.js';
+script.onload = function() {
+  document.getElementById('loading').style.display = 'none';
+  initMap();
+};
+script.onerror = function() {
+  document.getElementById('loading').innerText = 'Error cargando Cesium. Revisá tu conexión a internet.';
+};
+document.head.appendChild(script);
+
+var claimsVisible = true;
+var stationsVisible = true;
+var claimsEntities = [];
+var stationEntities = [];
+var viewer;
+
+function initMap() {
+  Cesium.Ion.defaultAccessToken = TOKEN;
+
+  viewer = new Cesium.Viewer('cesiumContainer', {
+    terrainProvider: Cesium.CesiumTerrainProvider.fromIonAssetId(1),
+    baseLayerPicker: false,
+    geocoder: false,
+    homeButton: false,
+    sceneModePicker: false,
+    navigationHelpButton: false,
+    animation: false,
+    timeline: false,
+    fullscreenButton: false,
+    creditContainer: document.createElement('div')
+  });
+
+  viewer.scene.globe.enableLighting = true;
+
+  addClaims();
+  addStations();
+  flyToAntarctica();
+}
+
+var claims = [
+  { name: 'Argentina', color: '#e63946', west: -74, east: -25, south: -90, north: -60, info: 'Sector Antártico Argentino<br>25°O – 74°O<br><br>Reclamado desde 1943. Se superpone con Chile y Reino Unido.' },
+  { name: 'Chile', color: '#457b9d', west: -90, east: -53, south: -90, north: -60, info: 'Territorio Chileno Antártico<br>53°O – 90°O<br><br>Reclamado desde 1940. Incluye la única villa civil antártica.' },
+  { name: 'Reino Unido', color: '#2a9d8f', west: -80, east: -20, south: -90, north: -60, info: 'Territorio Antártico Británico<br>20°O – 80°O<br><br>Primera reclamación formal en 1908.' },
+  { name: 'Noruega', color: '#e9c46a', west: -20, east: 45, south: -90, north: -60, info: 'Tierra de la Reina Maud<br>20°O – 45°E<br><br>Reclamado en 1939. El único sector que no converge en el Polo Sur.' },
+  { name: 'Australia', color: '#f4a261', west: 45, east: 136, south: -90, north: -60, info: 'Territorio Antártico Australiano<br>45°E – 136°E<br><br>El sector más extenso, representa el 42% del continente.' },
+  { name: 'Francia', color: '#5e9e6e', west: 136, east: 142, south: -90, north: -60, info: 'Tierra Adélie<br>136°E – 142°E<br><br>El sector más pequeño, reclamado desde 1924.' },
+  { name: 'Nueva Zelanda', color: '#9b5de5', west: 160, east: 180, south: -90, north: -60, info: 'Dependencia Ross<br>160°E – 150°O<br><br>Incluye el Mar de Ross, desde 1923.' },
+  { name: 'Nueva Zelanda', color: '#9b5de5', west: -180, east: -150, south: -90, north: -60, info: 'Dependencia Ross (continuación)' },
+  { name: 'Australia', color: '#f4a261', west: 142, east: 160, south: -90, north: -60, info: 'Territorio Antártico Australiano (sector este)' }
+];
+
+function addClaims() {
+  claims.forEach(function(c) {
+    var col = Cesium.Color.fromCssColorString(c.color);
+    var e = viewer.entities.add({
+      rectangle: {
+        coordinates: Cesium.Rectangle.fromDegrees(c.west, c.south, c.east, c.north),
+        material: col.withAlpha(0.4),
+        outline: true,
+        outlineColor: col,
+        outlineWidth: 2,
+        height: 0
+      },
+      name: c.name,
+      description: c.info
+    });
+    claimsEntities.push(e);
+  });
+}
+
+var stations = [
+  { name: 'Base Esperanza', lat: -63.4, lng: -56.99, info: 'Argentina · Permanente desde 1952.' },
+  { name: 'Villa Las Estrellas', lat: -62.19, lng: -58.96, info: 'Chile · Única villa civil antártica.' },
+  { name: 'Rothera', lat: -67.57, lng: -68.12, info: 'Reino Unido · Principal base británica.' },
+  { name: 'McMurdo', lat: -77.85, lng: 166.72, info: 'EE.UU. · Mayor estación antártica del mundo.' },
+  { name: 'Amundsen-Scott', lat: -89.99, lng: 0, info: 'EE.UU. · Ubicada exactamente en el Polo Sur.' },
+  { name: 'Concordia', lat: -75.1, lng: 123.33, info: 'Francia/Italia · Lugar habitado más frío de la Tierra.' },
+  { name: 'Mawson', lat: -67.6, lng: 62.87, info: 'Australia · Base de operación continua más antigua.' },
+  { name: 'Scott Base', lat: -77.85, lng: 166.77, info: 'Nueva Zelanda · Base de investigación desde 1957.' }
+];
+
+function addStations() {
+  stations.forEach(function(s) {
+    var e = viewer.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(s.lng, s.lat),
+      point: {
+        pixelSize: 9,
+        color: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+      },
+      label: {
+        text: s.name,
+        font: '11px sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+        pixelOffset: new Cesium.Cartesian2(0, -12),
+        distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 3000000)
+      },
+      name: s.name,
+      description: s.info
+    });
+    stationEntities.push(e);
+  });
+}
+
+function toggleClaims() {
+  claimsVisible = !claimsVisible;
+  claimsEntities.forEach(function(e) { e.show = claimsVisible; });
+  document.getElementById('btn-claims').classList.toggle('active', claimsVisible);
+}
+
+function toggleStations() {
+  stationsVisible = !stationsVisible;
+  stationEntities.forEach(function(e) { e.show = stationsVisible; });
+  document.getElementById('btn-stations').classList.toggle('active', stationsVisible);
+}
+
+function flyToAntarctica() {
+  if (!viewer) return;
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(0, -65, 8000000),
+    orientation: { heading: 0, pitch: Cesium.Math.toRadians(-50), roll: 0 },
+    duration: 2.5
+  });
+}
+
+function flyToPole() {
+  if (!viewer) return;
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(0, -90, 2500000),
+    orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
+    duration: 3
+  });
+}
+</script>
+</body>
+</html>
